@@ -28,6 +28,7 @@ import type { RunCompareResult } from "./runCompareView.ts";
 import type { CostMethod, HoldingsView, ImportPreviewRow, MigrationResult, TradeIssue } from "./holdings.ts";
 import type { ReportSource, ToolReceipt } from "./chatSources.ts";
 import type { UpdateActionName, UpdateInfo } from "./update.ts";
+import type { CapitalFlowResult } from "./capitalFlow.ts";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -398,6 +399,11 @@ export const backend = {
   /** 财报前瞻与复盘:A 股 6 位代码 / 港股 / 美股代码;refresh=true 全部重取 */
   earningsBrief: (opts: { symbol: string; refresh?: boolean }) =>
     call<EarningsBriefResult>(`/view/earnings_brief?symbol=${encodeURIComponent(opts.symbol)}${opts.refresh ? "&refresh=1" : ""}`),
+  /** 资金分析:累积的交易日清单 + 最近 10 日主力净流入 */
+  capitalFlow: (symbol: string) => call<CapitalFlowResult>(`/view/capital_flow?symbol=${encodeURIComponent(symbol)}`),
+  /** 资金分析写动作:config = 开关/触发时刻;run = 立即取一次并落盘 */
+  capitalFlowAct: (body: { action: "config" | "run"; symbol: string; enabled?: boolean; at?: string; globalEnabled?: boolean }) =>
+    call<{ symbol: string; enabled?: boolean; at?: string; globalEnabled?: boolean; day?: unknown; totalDays?: number }>("/view/capital_flow", { method: "POST", body: JSON.stringify(body) }),
   /** 研究分享卡:报告通过最终校验后才有;只含事实原值、数量、缺口 */
   shareCard: (runId: string) => call<ShareCardResult>(`/view/share_card?run_id=${encodeURIComponent(runId)}`),
   /** 持仓:交易流水按成本法重放的结果 + 还没迁移的旧持有记录(行情由 api.ts 另取) */

@@ -672,8 +672,15 @@ _MKT_SUFFIX = {105: "O", 106: "N", 107: "A"}
 
 def suggest_rows(keyword: str, count: int = 10) -> list[dict]:
     """东财搜索框同款联想接口(支持代码 / 中文名 / 拼音首字母),原样返回各行:
-    Code / Name / MktNum / SecurityTypeName / Classify / PinYin。不做市场过滤,由调用方按需筛。"""
-    d = em_json("https://searchapi.eastmoney.com/api/suggest/get", params={"input": keyword, "type": 14, "token": "D43BF722C8E33BDC906FB84D85E326E8", "count": count}, timeout=10)
+    Code / Name / MktNum / SecurityTypeName / Classify / PinYin。不做市场过滤,由调用方按需筛。
+    该接口对 Python requests 的 HTTPS 指纹偶发返回 JSONP 旧缓存(首个非 JSON 字符)导致 r.json() 抛
+    JSONDecodeError;失败时换 HTTP 重试(同参数,实测返回正常 JSON),不改 raw 落盘契约。"""
+    params = {"input": keyword, "type": 14, "token": "D43BF722C8E33BDC906FB84D85E326E8", "count": count}
+    url = "https://searchapi.eastmoney.com/api/suggest/get"
+    try:
+        d = em_json(url, params=params, timeout=10)
+    except ValueError:  # requests.JSONDecodeError 继承 ValueError:响应不是 JSON(如 JSONP 缓存)
+        d = em_json("http://searchapi.eastmoney.com/api/suggest/get", params=params, timeout=10)
     return [it for it in (d.get("QuotationCodeTable") or {}).get("Data") or [] if isinstance(it, dict)]
 
 

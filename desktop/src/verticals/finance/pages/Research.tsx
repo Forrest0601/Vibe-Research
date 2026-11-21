@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
-import { FlaskConical, Play, FileText, Loader2, CandlestickChart, Share2, Swords, Star, Check } from "lucide-react";
+import { FlaskConical, Play, FileText, Loader2, CandlestickChart, Share2, Swords, Star, Check, Activity } from "lucide-react";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { PageTabs } from "@/components/ui/PageTabs";
 import { SegmentedToggle } from "@/components/ui/SegmentedToggle";
@@ -26,6 +26,7 @@ import { WeeklyCompareButton } from "../components/WeeklyCompareButton";
 import { subscriptionConfig } from "@/lib/aiConnection";
 import { ShareCardPanel } from "../components/ShareCardPanel";
 import { ThesisPanel } from "../components/ui/ThesisPanel";
+import { CapitalFlowPanel } from "../components/CapitalFlowPanel";
 
 /**
  * 「个股深挖」（研究工具下）—— 选一只股票，走势、财报、事件回看直接看（概览）；要完整研究再切分页。
@@ -68,8 +69,8 @@ const STATUS_CN: Record<string, string> = {
   unvalidated: "未通过校验",
 };
 
-type Tab = "overview" | "research";
-const isTab = (v: string | null): v is Tab => v === "overview" || v === "research";
+type Tab = "overview" | "research" | "fund";
+const isTab = (v: string | null): v is Tab => v === "overview" || v === "research" || v === "fund";
 const MARKET_CN: Record<MarketCode, string> = { CN: "A 股", HK: "港股", US: "美股" };
 const RUNNING = ["running", "cancelling", "finalizing"];
 
@@ -368,6 +369,8 @@ export function Research() {
       + (events && events.symbol === chartSymbol ? `\n\n${eventContextText(events.result)}` : ""),
     suggestions: tab === "overview"
       ? (earn ? ["过去几次财报后的表现", "下一份财报要看什么", "这只最近的走势怎么样"] : ["这只最近的走势怎么样", "下一份财报要看什么", "有哪些值得留意的事件"])
+      : tab === "fund"
+      ? ["主力资金净流入说明什么", "主动买卖和大单口径怎么理解", "资金流和股价走势怎么对照"]
       : ["这份研究的裁决点是什么", "哪些数据有缺口", "反证部分说了什么"],
   }, tabParam !== "debate");
 
@@ -393,7 +396,7 @@ export function Research() {
     <div>
       <PageHeader
         title="个股深挖"
-        subtitle="选一只股票：走势、财报、事件回看直接看；要完整研究再切到「深度研究」。A 股、港股、美股都支持"
+        subtitle="选一只股票：走势、财报、事件回看直接看；要完整研究再切「深度研究」，看主力资金切「资金分析」。A 股、港股、美股都支持"
       />
 
       {/* 选股：只在这里选一次，两个分页共用 */}
@@ -449,6 +452,7 @@ export function Research() {
       <PageTabs label="个股分页" value={tab} onChange={pickTab} options={[
         { key: "overview", label: "概览", icon: CandlestickChart },
         { key: "research", label: "深度研究", icon: FlaskConical, badge: researchBusy && tab !== "research" ? busyDot : undefined },
+        { key: "fund", label: "资金分析", icon: Activity },
       ]} />
 
       {/* 概览：切走只藏起来，图和事件回看的结果都还在（美股事件回看要跑半分钟，别让人重跑） */}
@@ -612,6 +616,11 @@ export function Research() {
           </div>
         )}
       </GlassCard>
+      </div>
+
+      {/* 资金分析:开关 + 触发时间 + 主力资金流入流出(逐笔端点取数,按主动买卖/大单口径估算) */}
+      <div hidden={tab !== "fund"}>
+        <CapitalFlowPanel symbol={chartSymbol} />
       </div>
 
       <Disclaimer />

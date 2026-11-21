@@ -1677,6 +1677,30 @@
       "symbol_param": "code",
       "stages": {},
       "enabled": true,
+      "mapper_module": "ticks_seq_first",
+      "id": "tx_ticks_seq_first",
+      "title": "腾讯当日逐笔成交(序号优先校验:跨页时间回拨不判失败,记录到 extra.time_backtracks)",
+      "layer": "1 行情",
+      "source": "tencent",
+      "module": "ticks_seq_first",
+      "function": "tencent_ticks_seq_first",
+      "mapper": "tencent_ticks_seq_first_map",
+      "endpoint_label": "tencent ticks (seq-first)",
+      "libs": [
+        "requests",
+        "pandas"
+      ],
+      "notes": "与 tx_ticks 同源同字段,唯一差别是以序号连续为权威判据:腾讯跨页边界时间戳偶有秒级回拨(实测 300760 第2页末 seq=209 09:40:30 → 第3页首 seq=210 09:40:27),tx_ticks 会判『序号或时间倒退』failed,本端点只把回拨记进 extra.time_backtracks、序号倒退仍 failed。适合非交易时段取最近一个交易日逐笔;一页 70 笔翻到底;成交量是手;不支持北交所 / 指数。除时序校验外其余防御与 tx_ticks 一致"
+    },
+    {
+      "market": [
+        "CN"
+      ],
+      "compliance": "cn-public",
+      "symbol_kind": "cn6",
+      "symbol_param": "code",
+      "stages": {},
+      "enabled": true,
       "mapper_module": "mappers_astock",
       "id": "bse_quote_backup",
       "title": "北交所官网行情快照(单只:开高低收 + 量额 + 五档)",

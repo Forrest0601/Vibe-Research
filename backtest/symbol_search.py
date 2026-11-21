@@ -106,7 +106,9 @@ def search(query: str, limit: int = DEFAULT_LIMIT) -> List[Dict[str, Any]]:
     try:
         rows = suggest_rows(query, FETCH_COUNT)
     except Exception as exc:  # noqa: BLE001 — 网络 / 风控 / 返回不是 JSON，统一成一句能看懂的话
-        raise SearchError(f"名称搜索暂时不通（{type(exc).__name__}），可以直接输入代码：600519 / 00700.HK / AAPL") from exc
+        # 带上异常摘要:端点再变(如返回 JSONP / 风控页)能一眼看出是格式问题还是网络问题
+        detail = str(exc).strip().replace("\n", " ")[:100]
+        raise SearchError(f"名称搜索暂时不通（{type(exc).__name__}{': ' + detail if detail else ''}），可以直接输入代码：600519 / 00700.HK / AAPL") from exc
     out: List[Dict[str, Any]] = []
     seen = set()
     for row in rows:

@@ -22,6 +22,7 @@ import { earningsBrief } from "./earnings_brief.ts";
 import { shareCard } from "./share_card.ts";
 import { holdingsAct, holdingsPerf, holdingsView } from "./holdings_view.ts";
 import { cyclesIndex } from "./cycles.ts";
+import { capitalFlowAct, capitalFlowView } from "./capital_flow.ts";
 
 registerDeepTargetResolver((dataRoot) => new FinanceDeepTargetResolver(dataRoot));
 // 定时提醒同样只在提供 API 的入口注册;真正开始按点运行的是 api.ts 的 main()
@@ -38,3 +39,5 @@ registerView({ id: "holdings", label: "持仓", run: holdingsView, act: holdings
 registerView({ id: "holdings_perf", label: "持仓收益率", run: holdingsPerf });
 // 周期指标:长周期极端值的复核(换手率 20 日均 / 恒指 250 日乖离率),不下底部结论
 registerView({ id: "cycles", label: "周期指标", run: cyclesIndex });
+// 资金分析:个股深挖的「资金分析」分页。读走 view,配置/取数走 act(POST)。
+registerView({ id: "capital_flow", label: "资金分析", run: (ctx, q) => capitalFlowView(ctx, q), act: capitalFlowAct });

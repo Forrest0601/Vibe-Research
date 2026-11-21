@@ -318,5 +318,27 @@ export const FINANCE_SCHEDULE: ScheduleDef = {
       // 箭头包一层:verdicts.ts 反过来引用本文件,直接写函数名在加载顺序颠倒时会读到未初始化的绑定
       run: (j) => verdictDue(j),
     },
+    {
+      id: "capital_flow", label: "资金分析", at: "16:10", defaultEnabled: false,
+      description: "到点把纳入清单的 A 股逐笔取数、按主动买卖与大单口径估算主力净流入并落盘;结果在个股深挖的「资金分析」分页看。总开关与触发时刻在本提醒页的 job 设置(默认关),个股深挖页只管哪些股票纳入。",
+      // 动态 import:capital_flow 依赖 service/notify,加载顺序交给运行时,避免顶层环
+      run: async (j) => {
+        const { enabledSymbols, runScheduled } = await import("./capital_flow.ts");
+        const list = enabledSymbols(j.ctx);
+        const lines: string[] = [];
+        for (const { symbol } of list) {
+          if (j.signal.aborted) break;
+          const r = await runScheduled(j.ctx, symbol);
+          lines.push(r.message);
+        }
+        const msg: NotifyMessage = {
+          title: `资金分析 ${j.day}`,
+          lines: lines.length ? lines : ["没有纳入分析的股票,在个股深挖「资金分析」页把股票加进清单。"],
+          link: "/research?tab=fund",
+          dedupeKey: `capital_flow:${j.day}`,
+        };
+        return { messages: [msg], note: `更新 ${list.length} 只` };
+      },
+    },
   ],
 };

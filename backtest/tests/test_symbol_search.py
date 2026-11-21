@@ -106,6 +106,24 @@ def test_limit_and_dedupe(fake, monkeypatch):
     assert len(S.search("腾讯", limit=1)) == 1
 
 
+def test_suggest_falls_back_to_http_on_jsonp(monkeypatch):
+    """HTTPS 命中 JSONP 旧缓存(JSONDecodeError)时改走 HTTP,同一参数重试,名称搜索恢复。"""
+    calls = []
+
+    def fake_em_json(url, **kw):
+        calls.append((url, kw.get("params", {}).get("input")))
+        if url.startswith("https://"):
+            raise json.JSONDecodeError("Expecting value", "jQuery351({...})", 0)
+        return {"QuotationCodeTable": {"Data": [row("600519", "贵州茅台", "1", "沪A", "AStock", "GZMT")]}}
+
+    monkeypatch.setattr(em, "em_json", fake_em_json)
+    out = em.suggest_rows("茅台", 10)
+    assert [it["Code"] for it in out] == ["600519"]
+    assert len(calls) == 2, "先 https 失败再 http 重试"
+    assert calls[0][0].startswith("https://") and calls[1][0].startswith("http://")
+    assert calls[0][1] == calls[1][1] == "茅台", "两次查询词一致"
+
+
 def test_api_failure_says_type_the_code(monkeypatch, capsys):
     def boom(*_a, **_k):
         raise ConnectionError("reset")
