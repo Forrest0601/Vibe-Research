@@ -4,11 +4,12 @@ import { test } from "node:test";
 import "../src/finance/register_tasks.ts";
 import { listViews } from "../src/views.ts";
 import {
-  amountsOf, biasSeries, cyclesIndex, CYCLES_READING, HSI_BIAS_TRIGGER, HSI_MA_WINDOW,
+  allAFloatMcapOf, amountsOf, biasSeries, cyclesIndex, CYCLES_READING, gdpQuarterYoy, HSI_BIAS_TRIGGER, HSI_MA_WINDOW,
+  officialExchangeTurnoverSeries, officialFullAFloatMcapOf,
   isTriggered, m2GdpGap, m2Yoy, M2_GAP_TRIGGER, monthPoints, monthShift, movingAverage,
-  quarterEndMonth, relativeStrength, REL_WINDOW, rollingReturn, RRR_TRIGGER, RRR_WINDOW,
-  rrrChange, SF_CHANGE_WINDOW, SF_YOY_TRIGGER, sfYoyChange, shFloatMcapOf, TURNOVER_TRIGGER, TURNOVER_WINDOW,
-  turnoverSeries, VIX_TRIGGER, VIX_WINDOW, windowMax, type Point,
+  quarterEndMonth, ratioChange, REL_WINDOW, rrrChange, RRR_TRIGGER, RRR_WINDOW,
+  SF_CHANGE_WINDOW, SF_YOY_TRIGGER, sfYoyChange, shFloatMcapOf, TURNOVER_TRIGGER, TURNOVER_WINDOW,
+  turnoverSeries, VIX_TRIGGER, VIX_WINDOW, VIX_USE_LATEST, windowMax, type Point,
 } from "../src/finance/cycles.ts";
 
 const p = (date: string, value: number): Point => ({ date, value });
@@ -83,13 +84,54 @@ test("准备金率 250 日变化:事件步进,取边界日之前最近的一次�
   assert.equal(r2.rateThen, null);
 });
 
-test("窗口最高:VIX 冲高取近 60 个观测的最高;不满窗不给", () => {
-  const pts = Array.from({ length: VIX_WINDOW - 1 }, (_, i) => p(dateAt(i), 15 + (i % 5)));
-  assert.equal(windowMax(pts, VIX_WINDOW).max, null);
-  const full = [...pts, p(dateAt(VIX_WINDOW - 1), 28.18)];
-  const { max } = windowMax(full, VIX_WINDOW);
-  assert.equal(max!.value, 28.18);
-  assert.equal(max!.date, dateAt(VIX_WINDOW - 1));
+test("VIX 口径已切到最新收盘值:窗口最高只作辅助,不再参与判定", () => {
+  assert.equal(VIX_USE_LATEST, true);
+  const pts = Array.from({ length: VIX_WINDOW }, (_, i) => p(dateAt(i), 15 + (i % 5)));
+  const last = pts[pts.length - 1]!;
+  assert.ok(last.value < VIX_TRIGGER, "最新值刻意低于触发线,旧口径的窗口最高才触发");
+  const { max } = windowMax(pts, VIX_WINDOW);
+  assert.ok(max!.value >= last.value, "窗口最高只放进辅助读数");
+});
+
+test("全A流通市值:融资余额 ÷ 占流通市值比反推,缺失/非正不拿 0 顶上", () => {
+  const ev = (field: string, value: number, as_of: string) => ({ field, value, as_of });
+  const rows = [ev("market_financing_balance", 1.8e12, "2026-12-05"), ev("market_financing_float_pct", 2.0, "2026-12-05")];
+  const r = allAFloatMcapOf(rows);
+  assert.ok(Math.abs(r.value! - 90e12) < 1, "1.8 万亿 ÷ 2% = 90 万亿元");
+  assert.equal(r.date, "2026-12-05");
+  assert.deepEqual(allAFloatMcapOf([rows[0]!]), { value: null, date: "2026-12-05" }, "缺占比不算");
+  assert.equal(allAFloatMcapOf([rows[0]!, ev("market_financing_float_pct", 0, "2026-12-05")]).value, null, "占比 0 不算");
+});
+
+test("GDP 当季同比:本季累计 − 上季累计,再除以去年同季当季;缺去年同季就不算", () => {
+  const rows = [
+    { period: "2025年第1季度", cum: 300 },
+    { period: "2025年第1-2季度", cum: 620 },
+    { period: "2025年第1-3季度", cum: 960 },
+    { period: "2026年第1季度", cum: 330 },
+    { period: "2026年第1-2季度", cum: 690 },
+    { period: "2026年第1-3季度", cum: 1080 },
+  ];
+  const q = gdpQuarterYoy(rows);
+  const q3 = q.find((x) => x.period === "2026年第1-3季度")!;
+  // 2026Q3 当季 = 1080 − 690 = 390;2025Q3 当季 = 960 − 620 = 340;390/340 − 1 ≈ 14.71%
+  assert.equal(q3.yoy, 14.71);
+  const q1 = q.find((x) => x.period === "2026年第1季度")!;
+  assert.equal(q1.yoy, 10, "Q1 当季就是累计值:330/300 − 1 = 10%");
+  assert.equal(gdpQuarterYoy(rows.slice(3)).length, 0, "缺 2025 各季累计时倒推不出当季同比,不拿累计同比冒充");
+});
+
+test("恒指/上证比值法:当前比值 ÷ 60 交易日前比值 − 1,共同交易日对齐", () => {
+  const dates = Array.from({ length: REL_WINDOW + 4 }, (_, i) => dateAt(i));
+  const hsi = dates.map((d, i) => p(d, 20000 + i * 10));
+  const sh = dates.slice(3).map((d, i) => p(d, 3500 + i)); // 前 3 天上证没有值 → 共同交易日 61 个
+  const { series, ratioNow, ratioBase, baseDate } = ratioChange(hsi, sh);
+  assert.equal(series.length, 1, "共同交易日 61 个 → 只有 1 个 60 日变化点");
+  assert.equal(baseDate, dates[3]);
+  const expected = Math.round(((hsi[REL_WINDOW + 3]!.value / sh[REL_WINDOW]!.value) / (hsi[3]!.value / sh[0]!.value) - 1) * 100 * 100) / 100;
+  assert.equal(series[0]!.value, expected);
+  assert.ok(ratioNow !== null && ratioBase !== null);
+  assert.deepEqual(ratioChange(hsi.slice(0, 5), sh.slice(0, 5)).series, [], "不够窗口不给,不拿短窗冒充");
 });
 
 test("M2 同比:本月 ÷ 去年同月 − 1;去年同月缺失就跳过", () => {
@@ -102,7 +144,7 @@ test("M2 同比:本月 ÷ 去年同月 − 1;去年同月缺失就跳过", () =>
   assert.equal(yoy[5]!.value, Math.round((317 / 305 - 1) * 100 * 100) / 100);
 });
 
-test("季度末月份:M2−GDP 差按 GDP 累计期的季度末对齐 M2 同比", () => {
+test("季度末月份:M2−GDP 差按 GDP 当季期的季度末对齐 M2 同比", () => {
   assert.equal(quarterEndMonth("2026年第1-3季度"), "2026-09");
   assert.equal(quarterEndMonth("2026年第1季度"), "2026-03");
   assert.equal(quarterEndMonth("2026年第1-4季度"), "2026-12");
@@ -114,19 +156,6 @@ test("季度末月份:M2−GDP 差按 GDP 累计期的季度末对齐 M2 同比"
     { date: "2026-09-01", value: 2.6 },
     { date: "2026-06-01", value: 2.3 },
   ], "按 gdp 入参顺序输出;2025-Q4 没有对得上的 M2 同比,跳过(视图侧会先按季度升序排好)");
-});
-
-test("恒指相对上证 60 日强弱:各按自己市场的 60 个交易日算涨幅,同一天都有值才相减", () => {
-  const flat = dates(REL_WINDOW + 3).map((d) => p(d, 100));
-  // 恒指最后一天涨 10%:60 日涨幅 = 10;上证横盘 = 0
-  const hsi = [...flat.slice(0, -1), p(flat[flat.length - 1]!.date, 110)];
-  const rel = relativeStrength(hsi, flat);
-  assert.equal(rel.length, 3);
-  assert.equal(rel[rel.length - 1]!.value, 10);
-  // 上证缺最后一天:那天的强弱不算
-  const shShort = flat.slice(0, -1);
-  const rel2 = relativeStrength(hsi, shShort);
-  assert.equal(rel2.length, 2);
 });
 
 test("均线:窗口不满不返回;滑动窗口按「自己往前 window 根」取均值", () => {
@@ -181,15 +210,15 @@ test("盘中没收完的那根成交额不进序列:信封里有 ma20_prior 就�
   assert.deepEqual(open.amounts.map((x) => x.date), dateAt(0) && [dateAt(0), dateAt(1), dateAt(2)]);
 });
 
-test("换手率改上证口径:分子取 market_amount_sh,不拿两市合计冒充", () => {
+test("换手率改全A口径:分子取两市合计 market_amount_total,沪市单市场只作回退", () => {
   const ev = (field: string, as_of: string, value: number) => ({ field, as_of, value, record_key: `${field}|${as_of}` });
   const rows = [
     ev("market_amount_total", dateAt(0), 15000 * 1e8),
     ev("market_amount_sh", dateAt(0), 6700 * 1e8),
     ev("market_amount_sz", dateAt(0), 8300 * 1e8),
   ];
-  assert.deepEqual(amountsOf(rows, "market_amount_sh").amounts.map((x) => x.value), [6700 * 1e8]);
-  assert.deepEqual(amountsOf(rows).amounts.map((x) => x.value), [15000 * 1e8], "默认还是两市合计");
+  assert.deepEqual(amountsOf(rows).amounts.map((x) => x.value), [15000 * 1e8], "全A口径用两市合计");
+  assert.deepEqual(amountsOf(rows, "market_amount_sh").amounts.map((x) => x.value), [6700 * 1e8], "沪市回退仍可用");
 });
 
 test("沪市流通市值:优先用合计行(17);没有合计才把板块行加总;亿元换元,别差 1 亿倍", () => {
@@ -203,6 +232,38 @@ test("沪市流通市值:优先用合计行(17);没有合计才把板块行加�
   assert.ok(Math.abs(summed.value! - (485092.18 + 716.79 + 93672.84) * 1e8) < 1e6);
   // 一行都没有:不拿 0 顶上
   assert.deepEqual(shFloatMcapOf([{ field: "sse_trade_amount", value: 7376.36, as_of: "2026-11-11" }]), { value: null, date: null });
+});
+
+test("官方沪深全A换手率:逐日合并成交额与流通市值,少任一侧整天就不算那一天", () => {
+  const days = dates(TURNOVER_WINDOW);
+  const ev = (field: string, as_of: string, value: number, record_key: string) => ({ field, as_of, value, record_key });
+  const sse = days.flatMap((d) => [
+    ev("sse_trade_amount", d, 6000, "sse|17"),
+    ev("sse_float_market_value", d, 300000, "sse|17"),
+  ]);
+  const szse = days.flatMap((d) => [
+    ev("szse_trade_amount", d, 4000, "szse|1803|tab1"),
+    ev("szse_float_market_value", d, 200000, "szse|1803|tab1"),
+  ]);
+  const r = officialExchangeTurnoverSeries(sse, szse, days);
+  // (6000 + 4000) ÷ (300000 + 200000) = 2%，逐日相同 → 20 日均也是 2%
+  assert.equal(r.daily.length, TURNOVER_WINDOW);
+  assert.equal(r.daily[0]!.value, 2);
+  assert.equal(r.ma.length, 1);
+  assert.equal(r.ma[0]!.value, 2);
+  const missingOneDay = officialExchangeTurnoverSeries(sse.filter((e) => e.as_of !== days[1]), szse, days);
+  assert.equal(missingOneDay.daily.length, TURNOVER_WINDOW - 1, "缺一天沪市就不拼凑那天的官方口径");
+  assert.deepEqual(missingOneDay.ma, [], "不足 20 天不给均值");
+});
+
+test("官方沪深流通市值合计:亿元换元;两侧日期不一致时不冒充同一天", () => {
+  const sse = [{ field: "sse_float_market_value", value: 579481.82, as_of: "2026-12-07", record_key: "sse|17" }];
+  const szse = [{ field: "szse_float_market_value", value: 301833.83, as_of: "2026-12-07", record_key: "szse|1803|tab1" }];
+  const r = officialFullAFloatMcapOf(sse, szse);
+  assert.ok(Math.abs(r.value! - (579481.82 + 301833.83) * 1e8) < 1e6);
+  assert.equal(r.date, "2026-12-07");
+  const mismatch = officialFullAFloatMcapOf(sse, [{ ...szse[0]!, as_of: "2026-12-04" }]);
+  assert.equal(mismatch.date, null, "日期不同不写成一个交易日");
 });
 
 test("上证换手率与交易所同表口径对得上:579481.82 亿流通市值 + 7361.5 亿成交额 ≈ 1.27%", () => {

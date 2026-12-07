@@ -127,13 +127,13 @@ export function CyclesIndex() {
         + `\n合计:${verdictLine(data)}`
         + (data.gaps.length ? `\n没算出来的:${data.gaps.join(";")}` : "")
       : "周期指标:还没取到。",
-    suggestions: ["这几项指标离触发线还有多远", "VIX 这一项的口径为什么取窗口最高而不是最新值", "换手率这个口径是怎么算的,可靠吗"],
+    suggestions: ["这几项指标离触发线还有多远", "VIX 改成最新收盘值后和旧的窗口最高差多少", "换手率的全A口径是怎么算的,可靠吗"],
   });
 
   return <div>
     <PageHeader
       title="周期指标"
-      subtitle="用长周期极端值复核「A 股是不是已经在熊市底部区域」。接入模型的七项核心指标:上证换手率 20 日均、恒指 250 日乖离率、社融同比 6 个月变化、准备金率 250 日变化、VIX 冲高、M2−GDP 增速差、恒指相对上证 60 日强弱。怎么算、用哪天的数据、离触发线还有多远都写在卡片里 —— 这一页做的是复核,不是预测。"
+      subtitle="用长周期极端值复核「A 股是不是已经在熊市底部区域」。接入模型的七项核心指标:全A换手率 20 日均、恒指 250 日乖离率、社融同比 6 个月变化、准备金率 250 日变化、VIX 最新收盘、M2−GDP 当季增速差、恒指/上证比值 60 日变化。怎么算、用哪天的数据、离触发线还有多远都写在卡片里 —— 这一页做的是复核,不是预测。"
       actions={<button type="button" onClick={() => void load(true)} disabled={loading} className={BTN}>
         <RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} />{loading ? "取数中…" : "重新取数"}
       </button>}

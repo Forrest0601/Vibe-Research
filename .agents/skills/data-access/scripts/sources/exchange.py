@@ -74,10 +74,11 @@ def _f(v) -> Optional[float]:
         return None
 
 
-def sse_market_overview(date: Optional[str] = None, lookback: int = 10) -> dict:
+def sse_market_overview(date: Optional[str] = None, lookback: int = 10, days: int = 1) -> dict:
     """上交所「每日概况」:按产品给市价总值 / 流通市值 / 成交金额 / 换手率(亿元、%,交易所原值不换算)。
     date 缺省 = 北京时间今天;当天没有数据(非交易日 / 还没发布)就往前找最近一个有数据的交易日,最多 lookback 个自然日。
-    返回 {date(数据所属日), products:[{code,name,date,market_value,float_value,amount,list_num,turnover_pct,float_turnover_pct}], _raw};
+    days > 1 时往前收满 days 个**有数据的交易日**(新→旧),供逐日换手率使用;skipped 的非交易日不占额度。
+    返回 {date(最近数据日), products(最近一天,兼容旧调用), days:[{date,products,_raw}], _raw};
     换手率是交易所按「成交金额 ÷ 对应市值」算的,两个口径都给:turnover_pct 用市价总值,float_turnover_pct 用流通市值。
     """
     from datetime import datetime, timedelta
@@ -85,35 +86,103 @@ def sse_market_overview(date: Optional[str] = None, lookback: int = 10) -> dict:
 
     if date:
         start = datetime.strptime(date, "%Y-%m-%d").date()
-        lookback = 1  # 指定了日期就只认这一天:找不到就报错,不偷偷换成别的日子
     else:
         start = datetime.now(TZ_SH).date()
-    rows, used = [], None
-    for back in range(max(1, lookback)):
+    want = max(1, min(int(days), 60))
+    scan = 1 if date and want == 1 else (max(int(lookback), want) if want == 1 else want * 3 + 10)
+    collected = []
+    for back in range(max(1, scan)):
         day = (start - timedelta(days=back)).strftime("%Y-%m-%d")
         d = http_json(f"https://query.sse.com.cn/commonQuery.do?sqlId={SSE_OVERVIEW_SQL}"
                       f"&PRODUCT_CODE=01,02,03,17&type=inParams&SEARCH_DATE={day}",
                       headers={"User-Agent": UA, "Referer": "https://www.sse.com.cn/market/stockdata/overview/day/"}, timeout=15)
         rows = (d or {}).get("result") or []
-        if rows:
-            used = day
+        if not rows:
+            continue
+        ref = last_raw_ref()
+        td = str(rows[0].get("TRADE_DATE") or "").strip()
+        used = f"{td[:4]}-{td[4:6]}-{td[6:]}" if len(td) == 8 else day
+        if any(x["date"] == used for x in collected):
+            continue
+        products = []
+        for r in rows:
+            code = str(r.get("PRODUCT_CODE") or "").strip()
+            products.append({
+                "code": code, "name": SSE_OVERVIEW_PRODUCTS.get(code, code),
+                "date": used,
+                "market_value": _f(r.get("TOTAL_VALUE")), "float_value": _f(r.get("NEGO_VALUE")),
+                "amount": _f(r.get("TRADE_AMT")), "list_num": _f(r.get("LIST_NUM")),
+                "turnover_pct": _f(r.get("TOTAL_TO_RATE")), "float_turnover_pct": _f(r.get("NEGO_TO_RATE")),
+                "_raw": ref,
+            })
+        collected.append({"date": used, "products": products, "_raw": ref})
+        if len(collected) >= want:
             break
-    if not rows:
-        raise RuntimeError(f"上交所每日概况 {start} 往前 {lookback} 天都没有数据(非交易日或还没发布)")
-    ref = last_raw_ref()
-    products = []
-    for r in rows:
-        code = str(r.get("PRODUCT_CODE") or "").strip()
-        td = str(r.get("TRADE_DATE") or "").strip()
-        products.append({
-            "code": code, "name": SSE_OVERVIEW_PRODUCTS.get(code, code),
-            "date": f"{td[:4]}-{td[4:6]}-{td[6:]}" if len(td) == 8 else used,
-            "market_value": _f(r.get("TOTAL_VALUE")), "float_value": _f(r.get("NEGO_VALUE")),
-            "amount": _f(r.get("TRADE_AMT")), "list_num": _f(r.get("LIST_NUM")),
-            "turnover_pct": _f(r.get("TOTAL_TO_RATE")), "float_turnover_pct": _f(r.get("NEGO_TO_RATE")),
-            "_raw": ref,
-        })
-    return {"date": used, "products": products, "_raw": ref}
+    if not collected:
+        raise RuntimeError(f"上交所每日概况 {start} 往前 {scan} 天都没有数据(非交易日或还没发布)")
+    latest = collected[0]
+    return {"date": latest["date"], "products": latest["products"], "days": collected, "_raw": latest["_raw"]}
+
+
+SZSE_OVERVIEW_FIELDS = {
+    "股票总股本(亿)": "total_share",
+    "股票流通股本(亿)": "float_share",
+    "股票总市值(亿元)": "market_value",
+    "股票流通市值(亿元)": "float_value",
+    "股票成交金额(亿元)": "amount",
+    "股票平均换手率": "turnover_pct",
+    "上市公司数": "list_num",
+    "上市证券数": "security_num",
+}
+
+
+def _szse_label(v) -> str:
+    return str(v or "").replace("（", "(").replace("）", ")").replace(" ", "")
+
+
+def szse_market_overview(date: Optional[str] = None, lookback: int = 10, days: int = 1) -> dict:
+    """深交所「市场总貌」tab1「深圳市场」:流通市值 / 成交金额 / 平均换手率(亿元、%,交易所原值不换算)。
+    date 缺省 = 北京时间今天;days > 1 时往前收满 days 个有数据的交易日(新→旧),跳过非交易日。
+    返回 {date(最近数据日), days:[{date,float_value,amount,turnover_pct,market_value,list_num,_raw,tls_verified}], _raw};
+    指定 date 且 days=1 时找不到就报错,不换成别的日子。
+    """
+    from datetime import datetime, timedelta
+    from common import TZ_SH
+
+    if date:
+        start = datetime.strptime(date, "%Y-%m-%d").date()
+    else:
+        start = datetime.now(TZ_SH).date()
+    want = max(1, min(int(days), 60))
+    scan = 1 if date and want == 1 else (max(int(lookback), want) if want == 1 else want * 3 + 10)
+    url = "https://www.szse.cn/api/report/ShowReport/data"
+    headers = {"User-Agent": UA, "Referer": "https://www.szse.cn/market/overview/index.html"}
+    collected = []
+    for back in range(max(1, scan)):
+        day = (start - timedelta(days=back)).strftime("%Y-%m-%d")
+        d, ok = _szse_json(f"{url}?SHOWTYPE=JSON&CATALOGID=1803&TABKEY=tab1&txtQueryDate={day}&random=0.1", headers)
+        ref = last_raw_ref()
+        block = d[0] if isinstance(d, list) and d else {}
+        raw_rows = (block.get("data") if isinstance(block, dict) else []) or []
+        if not raw_rows:
+            continue
+        row = {_szse_label(r.get("zbmc")): _f(r.get("brsz")) for r in raw_rows}
+        meta = block.get("metadata") if isinstance(block, dict) else {}
+        meta_day = str((meta or {}).get("subname") or (meta or {}).get("defaultValue") or "")[:10]
+        used = meta_day if len(meta_day) == 10 and meta_day[4] == "-" and meta_day[7] == "-" else day
+        if any(x["date"] == used for x in collected):
+            continue
+        item = {"date": used, "_raw": ref, "tls_verified": ok}
+        for label, key in SZSE_OVERVIEW_FIELDS.items():
+            item[key] = row.get(label)
+        if item.get("float_value") is None or item.get("amount") is None:
+            continue
+        collected.append(item)
+        if len(collected) >= want:
+            break
+    if not collected:
+        raise RuntimeError(f"深交所市场总貌 {start} 往前 {scan} 天都没有数据(非交易日或还没发布)")
+    return {"date": collected[0]["date"], "days": collected, "_raw": collected[0]["_raw"], "tls_verified": collected[0]["tls_verified"]}
 
 
 def announcements_backup(code: str, page_size: int = 20) -> list[dict]:

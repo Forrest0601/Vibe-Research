@@ -152,7 +152,8 @@ symbol_kind:cn6 = A 股 6 位码;us = 美股 ticker;hk = 港股 5 位;global = �
 
 | id | 标题 | 市场 | 源 | 合规 | symbol_kind | 阶段 | 鉴权 / 备注 |
 |---|---|---|---|---|---|---|---|
-| `sse_market_overview` | 上交所每日概况(沪市市价总值 / 流通市值 / 成交金额 / 换手率,按板块与合计) | CN | sse | cn-public | none | - | --args {"date":"YYYY-MM-DD"};默认最近一个有数据的交易日(非交易日自动往前找,指定日期找不到就报错不冒充)。金额亿元、换手率 %(交易所原值);产品行 01 主板A股 / 02 B股 / 03 科创板 / 17 沪市合计 |
+| `sse_market_overview` | 上交所每日概况(沪市市价总值 / 流通市值 / 成交金额 / 换手率,按板块与合计) | CN | sse | cn-public | none | - | --args {"date":"YYYY-MM-DD","days":21};默认往前收 21 个有数据的交易日(新→旧,非交易日跳过),指定 date 且 days=1 时只认这一天、找不到就报错不冒充。金额亿元、换手率 %(交易所原值);产品行 01 主板A股 / 02 B股 / 03 科创板 / 17 沪市合计 |
+| `szse_market_overview` | 深交所市场总貌(深圳市场:流通市值 / 成交金额 / 平均换手率,逐日) | CN | szse | cn-public | none | - | --args {"date":"YYYY-MM-DD","days":21};默认往前收 21 个有数据的交易日(新→旧,非交易日跳过),指定 date 且 days=1 时只认这一天、找不到就报错不冒充。金额亿元、换手率 %(交易所原值);tab1 深圳市场统计范围含存托凭证,与沪市合计合并时按两市成交额 ÷ 两市流通市值重算 |
 | `index_constituents` | 指数成分股(中证 / 国证官网文件) | CN | csindex | cn-public | raw | - | 代码原样传 6 位指数代码(如 000300 沪深300、000905 中证500);provider=csi(中证)/ cni(国证)。上游 a-stock-data §12 官方数据 |
 | `index_weights` | 指数成分权重(中证 / 国证官网文件) | CN | csindex | cn-public | raw | - | 中证权重文件为月度收盘权重;证据按权重取前 30,全表在 raw。上游 a-stock-data §12 官方数据 |
 | `index_valuation` | 指数估值(中证官网 PE / 股息率,近期) | CN | csindex | cn-public | raw | - | 总股本 / 计算用股本两种口径分列,不含 PB。上游 a-stock-data §12 官方数据 |

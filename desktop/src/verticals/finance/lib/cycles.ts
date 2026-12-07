@@ -184,11 +184,11 @@ export function simpleOption(m: CyclesMetric, palette: ChartPalette, name: strin
 
 /** 序列名(图例 / tooltip 用,和后端 label 保持一致的意思) */
 export const SERIES_NAME: Record<CyclesMetric["id"], string> = {
-  turnover20: "20 日均换手率",
+  turnover20: "全A 20 日均换手率",
   hsi_bias250: "250 日乖离率",
   sf_yoy_6m: "社融同比 6 个月变化",
   rrr_chg_250d: "准备金率(大型)",
-  vix_spike: "VIX 收盘",
-  m2_gdp_gap: "M2 − GDP 增速差",
-  hsi_sh_rel_60d: "恒指 − 上证 60 日强弱",
+  vix_spike: "VIX 最新收盘",
+  m2_gdp_gap: "M2 − GDP 当季增速差",
+  hsi_sh_rel_60d: "恒指/上证比值 60 日变化",
 };

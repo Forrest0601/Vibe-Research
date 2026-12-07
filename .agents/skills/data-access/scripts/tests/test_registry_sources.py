@@ -475,6 +475,64 @@ def test_block_trade_premium_needs_both_prices(monkeypatch, close, price, premiu
     assert "status" not in got
 
 
+def test_exchange_market_overview_multi_day_and_mappers(monkeypatch):
+    """官方沪深换手率端点:逐日收满、跳过非交易日;mapper 以各自交易日为 as_of,保留亿元/%,不换算。"""
+    from sources import exchange, mappers_cn
+
+    monkeypatch.setattr(exchange, "last_raw_ref", lambda: "raw/exchange.json")
+
+    def sse_rows(code, day, mcap, amount):
+        return {"PRODUCT_CODE": code, "TRADE_DATE": day.replace("-", ""), "TOTAL_VALUE": "700000",
+                "NEGO_VALUE": mcap, "TRADE_AMT": amount, "LIST_NUM": "2300",
+                "TOTAL_TO_RATE": "1.05", "NEGO_TO_RATE": "1.2729"}
+
+    def fake_sse(url, **kwargs):
+        day = url.split("SEARCH_DATE=")[1].split("&")[0]
+        if day in ("2026-12-06", "2026-12-05"):
+            return {"result": []}
+        row = {
+            "2026-12-07": sse_rows("17", day, "579,481.82", "7,376.36"),
+            "2026-12-04": sse_rows("17", day, "570,000.00", "6,800.00"),
+        }.get(day)
+        return {"result": [row] if row else []}
+
+    def fake_szse(url, headers, data=None, timeout=15):
+        day = url.split("txtQueryDate=")[1].split("&")[0]
+        if day in ("2026-12-06", "2026-12-05"):
+            return [], True
+        value = "301,833.83" if day == "2026-12-07" else "304,679.40"
+        amount = "8,417.97" if day == "2026-12-07" else "10,902.88"
+        turnover = "2.35" if day == "2026-12-07" else "2.88"
+        return [{"metadata": {"subname": day, "defaultValue": day}, "data": [
+            {"zbmc": "股票流通市值（亿元）", "brsz": value},
+            {"zbmc": "股票成交金额（亿元）", "brsz": amount},
+            {"zbmc": "股票平均换手率", "brsz": turnover},
+            {"zbmc": "股票总市值（亿元）", "brsz": "353,435.38"},
+            {"zbmc": "上市公司数", "brsz": "2,908"},
+        ]}], True
+
+    monkeypatch.setattr(exchange, "http_json", fake_sse)
+    monkeypatch.setattr(exchange, "_szse_json", fake_szse)
+
+    sse = exchange.sse_market_overview(date="2026-12-07", days=2)
+    assert [d["date"] for d in sse["days"]] == ["2026-12-07", "2026-12-04"], "周末 / 非交易日不占 days 额度"
+    sse_mapped = mappers_cn.sse_market_overview_map(sse, _ctx(market="CN", symbol="MARKET"))
+    sse_fields = {(e["field"], e["as_of"]): e["value"] for e in sse_mapped["evidence"]}
+    assert sse_fields[("sse_trade_amount", "2026-12-07")] == 7376.36
+    assert sse_fields[("sse_float_market_value", "2026-12-04")] == 570000.0
+    assert all(e["record_key"] == "sse|17" for e in sse_mapped["evidence"])
+
+    szse = exchange.szse_market_overview(date="2026-12-07", days=2)
+    assert [d["date"] for d in szse["days"]] == ["2026-12-07", "2026-12-04"]
+    assert szse["days"][0]["float_value"] == 301833.83
+    szse_mapped = mappers_cn.szse_market_overview_map(szse, _ctx(market="CN", symbol="MARKET"))
+    szse_fields = {(e["field"], e["as_of"]): e["value"] for e in szse_mapped["evidence"]}
+    assert szse_fields[("szse_float_market_value", "2026-12-07")] == 301833.83
+    assert szse_fields[("szse_trade_amount", "2026-12-07")] == 8417.97
+    assert szse_fields[("szse_turnover_pct", "2026-12-04")] == 2.88
+    assert all(e["record_key"] == "szse|1803|tab1" for e in szse_mapped["evidence"])
+
+
 def test_eastmoney_datacenter_business_failure_raises_not_empty(monkeypatch):
     """🔴 审计 B5:HTTP 200 但业务失败(实测报表名错 = code 9501),以前返回 [],映射器写成「0 笔大宗交易」状态 ok。
     只有 9201「返回数据为空」(实测查无记录就是它)才算确实没有。"""

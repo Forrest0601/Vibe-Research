@@ -1343,10 +1343,36 @@
       "mapper": "sse_market_overview_map",
       "endpoint_label": "query.sse.com.cn COMMON_SSE_SJ_GPSJ_CJGK_MRGK_C",
       "args": {
-        "date": null
+        "date": null,
+        "days": 21
       },
       "cache_max_age_sec": 3600,
-      "notes": "--args {\"date\":\"YYYY-MM-DD\"};默认最近一个有数据的交易日(非交易日自动往前找,指定日期找不到就报错不冒充)。金额亿元、换手率 %(交易所原值);产品行 01 主板A股 / 02 B股 / 03 科创板 / 17 沪市合计"
+      "notes": "--args {\"date\":\"YYYY-MM-DD\",\"days\":21};默认往前收 21 个有数据的交易日(新→旧,非交易日跳过),指定 date 且 days=1 时只认这一天、找不到就报错不冒充。金额亿元、换手率 %(交易所原值);产品行 01 主板A股 / 02 B股 / 03 科创板 / 17 沪市合计"
+    },
+    {
+      "market": [
+        "CN"
+      ],
+      "compliance": "cn-public",
+      "symbol_kind": "none",
+      "symbol_param": "code",
+      "stages": {},
+      "enabled": true,
+      "mapper_module": "mappers_cn",
+      "id": "szse_market_overview",
+      "title": "深交所市场总貌(深圳市场:流通市值 / 成交金额 / 平均换手率,逐日)",
+      "layer": "19 指数",
+      "source": "szse",
+      "module": "exchange",
+      "function": "szse_market_overview",
+      "mapper": "szse_market_overview_map",
+      "endpoint_label": "szse.cn ShowReport CATALOGID=1803 TABKEY=tab1",
+      "args": {
+        "date": null,
+        "days": 21
+      },
+      "cache_max_age_sec": 3600,
+      "notes": "--args {\"date\":\"YYYY-MM-DD\",\"days\":21};默认往前收 21 个有数据的交易日(新→旧,非交易日跳过),指定 date 且 days=1 时只认这一天、找不到就报错不冒充。金额亿元、换手率 %(交易所原值);tab1 深圳市场统计范围含存托凭证,与沪市合计合并时按两市成交额 ÷ 两市流通市值重算"
     },
     {
       "market": [

@@ -18,10 +18,10 @@ const pts = (values: number[], from = 1): CyclesPoint[] =>
   values.map((value, i) => ({ date: new Date(Date.UTC(2026, 0, from + i)).toISOString().slice(0, 10), value }));
 
 const turnover = (over: Partial<CyclesMetric> = {}): CyclesMetric => ({
-  id: "turnover20", label: "上证换手率 20 日均", value: 1.8, unit: "%", trigger: 0.55, direction: "lte", triggered: false,
+  id: "turnover20", label: "全A换手率 20 日均", value: 1.8, unit: "%", trigger: 0.55, direction: "lte", triggered: false,
   as_of: "2026-11-10", series: pts([1.7, 1.75, 1.8], 50), daily: pts([1.6, 1.8, 1.7, 1.9, 1.8], 46),
-  formula: "换手率 = 上证指数当日成交额 ÷ 沪市流通市值;20 日均 = 最近 20 个交易日换手率的算术平均",
-  source: "成交额:em_market_trend(market_amount_sh);流通市值:sse_market_overview", gaps: [], ...over,
+  formula: "全A换手率 = 沪深两市当日成交额 ÷ 全A流通市值;20 日均 = 最近 20 个交易日换手率的算术平均",
+  source: "成交额:em_market_trend(market_amount_total);全A流通市值:em_market_margin 反推", gaps: [], ...over,
 });
 
 const bias = (over: Partial<CyclesMetric> = {}): CyclesMetric => ({
@@ -32,10 +32,10 @@ const bias = (over: Partial<CyclesMetric> = {}): CyclesMetric => ({
 });
 
 const vix = (over: Partial<CyclesMetric> = {}): CyclesMetric => ({
-  id: "vix_spike", label: "VIX 恐慌冲高(近 60 日收盘最高)", value: 28.18, unit: "点", trigger: 25.7, direction: "gte", triggered: true,
-  as_of: "2026-11-05", series: pts([16.5, 19.2, 28.18, 22.4, 19.92], 40),
-  aux: [{ label: "最新收盘", text: "19.92(2026-11-09)" }],
-  formula: "近 60 个交易日 VIX 收盘最高值;冲高为底,所以取窗口最高而不是最新值",
+  id: "vix_spike", label: "VIX 最新收盘", value: 19.92, unit: "点", trigger: 25.7, direction: "gte", triggered: false,
+  as_of: "2026-11-09", series: pts([16.5, 19.2, 28.18, 22.4, 19.92], 40),
+  aux: [{ label: "近 60 日最高(旧口径)", text: "28.18(2026-11-05)" }],
+  formula: "VIX 最新已公布收盘值(不用盘中值);2026-12-07 由「近 60 日最高」改为最新值,窗口最高仅作辅助读数",
   source: "FRED 的 VIXCLS 日序列", gaps: [], ...over,
 });
 
@@ -64,8 +64,8 @@ test("触发线写法:用户给的两条线,一位小数不带多余 0;gte 方�
 });
 
 test("gte 方向的距离:已触发写「越过」,未触发写「距触发线」", () => {
-  assert.equal(gapText(vix()), "已越过触发线 2.48 个百分点");
-  assert.equal(gapText(vix({ value: 19.92, triggered: false })), "距触发线 5.78 个百分点");
+  assert.equal(gapText(vix()), "距触发线 5.78 个百分点", "VIX 现在是最新值 19.92,未触发");
+  assert.equal(gapText(vix({ value: 28.18, triggered: true })), "已越过触发线 2.48 个百分点");
   assert.equal(gapText(sf()), "距触发线 1.70 个百分点");
 });
 
@@ -116,7 +116,7 @@ test("新指标通用折线:触发线照画,VIX 的轴和提示不带 %;序列�
   const o = simpleOption(vix(), P, SERIES_NAME.vix_spike) as Obj;
   const s = o.series as Obj[];
   assert.equal(s.length, 1);
-  assert.equal(s[0]!.name, "VIX 收盘");
+  assert.equal(s[0]!.name, "VIX 最新收盘");
   assert.deepEqual(s[0]!.markLine.data[0].yAxis, 25.7);
   assert.match(String(s[0]!.markLine.data[0].label.formatter), /≥ 25\.7/);
   assert.match(String(o.yAxis.axisLabel.formatter(19.92)), /^19\.92$/, "「点」单位的轴标签不带 %");
@@ -131,7 +131,7 @@ test("整屏:值、触发线、距离、口径、读法都写在页面上;没算
   return withRenderer(async (renderer) => {
     const { CyclesPanel } = await renderer.load("/src/verticals/finance/pages/CyclesIndex.tsx");
     const text = textOf(renderer.html(CyclesPanel, { data: r }));
-    assert.match(text, /上证换手率 20 日均/);
+    assert.match(text, /全A换手率 20 日均/);
     assert.match(text, /1\.80%.*触发线 ≤ 0\.55%/s);
     assert.match(text, /-3\.52%.*触发线 ≤ -10\.6%/s);
     assert.match(text, /距触发线 1\.25 个百分点\(换手率还要再降 69%\)/);
@@ -141,7 +141,7 @@ test("整屏:值、触发线、距离、口径、读法都写在页面上;没算
     assert.match(text, /恒指收盘 24,557\.04 点 · 250 日均线 25,452\.14 点/);
     assert.match(text, /窗口内最低 -6\.08%\(2026-02-09\)/);
     assert.match(text, /今天这一根成交额还没收完/);
-    assert.match(text, /换手率 = 上证指数当日成交额 ÷ 沪市流通市值/);
+    assert.match(text, /全A换手率 = 沪深两市当日成交额 ÷ 全A流通市值/);
   });
 });
 
@@ -150,13 +150,13 @@ test("整屏:gte 指标(VIX / 社融)的值、≥ 触发线、距离与辅助读
   return withRenderer(async (renderer) => {
     const { CyclesPanel } = await renderer.load("/src/verticals/finance/pages/CyclesIndex.tsx");
     const text = textOf(renderer.html(CyclesPanel, { data: r }));
-    assert.match(text, /28\.18\s*触发线 ≥ 25\.7/s);
-    assert.match(text, /已触发/);
-    assert.match(text, /已越过触发线 2\.48 个百分点/);
-    assert.match(text, /最新收盘 19\.92\(2026-11-09\)/);
+    assert.match(text, /19\.92\s*触发线 ≥ 25\.7/s);
+    assert.match(text, /未触发/);
+    assert.match(text, /距触发线 5\.78 个百分点/);
+    assert.match(text, /近 60 日最高\(旧口径\) 28\.18\(2026-11-05\)/);
     assert.match(text, /-0\.80\s*触发线 ≥ 0\.9\s/s);
     assert.match(text, /最新 7\.10%\(2026-09\) · 6 个月前 7\.90%\(2026-03\)/);
-    assert.match(text, /近 60 个交易日 VIX 收盘最高值/);
+    assert.match(text, /VIX 最新已公布收盘值/);
   });
 });
 

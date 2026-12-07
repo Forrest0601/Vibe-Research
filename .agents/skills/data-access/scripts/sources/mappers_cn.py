@@ -260,25 +260,61 @@ def nbs_pmi_map(result: dict, ctx: dict) -> dict:
 def sse_market_overview_map(result: dict, ctx: dict) -> dict:
     """上交所每日概况:每个产品行(主板 A 股 / B 股 / 科创板 / 沪市合计)的流通市值、市价总值、成交金额与两种口径换手率。
     🔴 单位随源:金额亿元、换手率 %;换手率由交易所给出,不在这里重算 —— 复算口径写在 note 里。
+    days > 1 时逐日下发,as_of 用各自交易日;最近一天的 products 仍兼容旧调用。
     """
-    prods = (result or {}).get("products") or []
-    if not prods:
-        return empty("上交所每日概况为空")
-    day = (result or {}).get("date") or today_str()
+    days = (result or {}).get("days") or []
+    if not days:
+        prods = (result or {}).get("products") or []
+        if not prods:
+            return empty("上交所每日概况为空")
+        days = [{"date": (result or {}).get("date") or today_str(), "products": prods, "_raw": (result or {}).get("_raw")}]
     evs = []
     fields = (("sse_float_market_value", "float_value", "亿元"), ("sse_market_value", "market_value", "亿元"),
               ("sse_trade_amount", "amount", "亿元"), ("sse_turnover_pct", "turnover_pct", "%"),
               ("sse_float_turnover_pct", "float_turnover_pct", "%"))
-    for p in prods:
-        rk = f"sse|{p.get('code')}"
-        note = (f"上交所每日概况·{p.get('name')}({p.get('code')});金额单位亿元、换手率单位 %(交易所原值);"
-                "换手率 = 成交金额 ÷ 市值(市价总值口径 / 流通市值口径两列都在源表里)")
+    seen_days = set()
+    for d in days:
+        day = d.get("date") or today_str()
+        seen_days.add(day)
+        for p in d.get("products") or []:
+            rk = f"sse|{p.get('code')}"
+            note = (f"上交所每日概况·{p.get('name')}({p.get('code')});金额单位亿元、换手率单位 %(交易所原值);"
+                    "换手率 = 成交金额 ÷ 市值(市价总值口径 / 流通市值口径两列都在源表里)")
+            for field, key, unit in fields:
+                v = p.get(key)
+                if isinstance(v, (int, float)):
+                    evs.append(ev(ctx, field, v, unit, day, as_of=day, record_key=rk, note=note,
+                                  raw_ref=p.get("_raw") or d.get("_raw") or (result or {}).get("_raw")))
+    if not evs:
+        return empty("上交所每日概况为空")
+    latest = days[0].get("products") or []
+    return out(evs, extra={"date": days[0].get("date"), "days": sorted(seen_days), "products": [p.get("code") for p in latest]})
+
+
+def szse_market_overview_map(result: dict, ctx: dict) -> dict:
+    """深交所市场总貌 tab1「深圳市场」:流通市值 / 成交金额 / 平均换手率(亿元、%,交易所原值不换算)。
+    逐日下发,as_of 用各自交易日;record_key 固定 szse|1803|tab1,不拿板块 tab 混进全市场。
+    """
+    days = (result or {}).get("days") or []
+    if not days:
+        return empty("深交所市场总貌为空(非交易日或还没发布)")
+    evs = []
+    fields = (("szse_market_value", "market_value", "亿元"), ("szse_float_market_value", "float_value", "亿元"),
+              ("szse_trade_amount", "amount", "亿元"), ("szse_turnover_pct", "turnover_pct", "%"),
+              ("szse_float_share", "float_share", "亿股"), ("szse_list_num", "list_num", "家"))
+    for d in days:
+        day = d.get("date") or today_str()
+        tls = "" if d.get("tls_verified", True) else ";TLS 证书未校验(VRA_ALLOW_INSECURE_TLS 已开)"
+        note = ("深交所市场总貌·深圳市场(tab1,含存托凭证);金额单位亿元、换手率单位 %(交易所原值);"
+                "换手率 = 成交金额 ÷ 流通市值,与沪市合计合并时按两市成交额 ÷ 两市流通市值重算" + tls)
         for field, key, unit in fields:
-            v = p.get(key)
+            v = d.get(key)
             if isinstance(v, (int, float)):
-                evs.append(ev(ctx, field, v, unit, day, as_of=day, record_key=rk, note=note,
-                              raw_ref=p.get("_raw") or (result or {}).get("_raw")))
-    return out(evs, extra={"date": day, "products": [p.get("code") for p in prods]})
+                evs.append(ev(ctx, field, v, unit, day, as_of=day, record_key="szse|1803|tab1", note=note,
+                              raw_ref=d.get("_raw") or (result or {}).get("_raw")))
+    if not evs:
+        return empty("深交所市场总貌没有可映射的数值")
+    return out(evs, extra={"date": days[0].get("date"), "days": [d.get("date") for d in days]})
 
 
 def dragon_tiger_backup_map(result: dict, ctx: dict) -> dict:
